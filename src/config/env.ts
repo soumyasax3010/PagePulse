@@ -5,6 +5,11 @@ const DEFAULT_HOST = '0.0.0.0';
 const DEFAULT_CACHE_TTL_SECONDS = 300;
 const DEFAULT_RATE_LIMIT_MAX_REQUESTS = 30;
 const DEFAULT_RATE_LIMIT_WINDOW_SECONDS = 60;
+const DEFAULT_OUTBOUND_REQUEST_TIMEOUT_MS = 10_000;
+const DEFAULT_OUTBOUND_RESPONSE_BODY_MAX_BYTES = 2 * 1024 * 1024;
+const DEFAULT_MONITOR_DATABASE_PATH = 'data/pagepulse.sqlite';
+const DEFAULT_MONITOR_SCHEDULER_TICK_MS = 5_000;
+const DEFAULT_MONITOR_MAX_CONCURRENT_CHECKS = 3;
 const MAX_HOSTNAME_LENGTH = 253;
 const hostnamePattern =
   /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
@@ -73,8 +78,40 @@ function parsePositiveInteger(
   return parsedValue;
 }
 
+function parseBoolean(name: string, value: string | undefined, defaultValue: boolean): boolean {
+  if (value === undefined) {
+    return defaultValue;
+  }
+
+  if (value === 'true') {
+    return true;
+  }
+
+  if (value === 'false') {
+    return false;
+  }
+
+  throw new Error(`${name} must be either true or false. Received: ${value}`);
+}
+
+function parseDatabasePath(value: string | undefined, nodeEnvironment: NodeEnvironment): string {
+  if (value === undefined) {
+    return nodeEnvironment === 'test' ? ':memory:' : DEFAULT_MONITOR_DATABASE_PATH;
+  }
+
+  const databasePath = value.trim();
+
+  if (databasePath.length === 0) {
+    throw new Error('MONITOR_DATABASE_PATH must not be empty.');
+  }
+
+  return databasePath;
+}
+
+const nodeEnv = parseNodeEnvironment(process.env['NODE_ENV']);
+
 export const env = Object.freeze({
-  nodeEnv: parseNodeEnvironment(process.env['NODE_ENV']),
+  nodeEnv,
   host: parseHost(process.env['HOST']),
   port: parsePort(process.env['PORT']),
   cacheTtlSeconds: parsePositiveInteger(
@@ -91,5 +128,31 @@ export const env = Object.freeze({
     'RATE_LIMIT_WINDOW_SECONDS',
     process.env['RATE_LIMIT_WINDOW_SECONDS'],
     DEFAULT_RATE_LIMIT_WINDOW_SECONDS,
+  ),
+  outboundRequestTimeoutMs: parsePositiveInteger(
+    'OUTBOUND_REQUEST_TIMEOUT_MS',
+    process.env['OUTBOUND_REQUEST_TIMEOUT_MS'],
+    DEFAULT_OUTBOUND_REQUEST_TIMEOUT_MS,
+  ),
+  outboundResponseBodyMaxBytes: parsePositiveInteger(
+    'OUTBOUND_RESPONSE_BODY_MAX_BYTES',
+    process.env['OUTBOUND_RESPONSE_BODY_MAX_BYTES'],
+    DEFAULT_OUTBOUND_RESPONSE_BODY_MAX_BYTES,
+  ),
+  savedMonitorsEnabled: parseBoolean(
+    'SAVED_MONITORS_ENABLED',
+    process.env['SAVED_MONITORS_ENABLED'],
+    nodeEnv !== 'production',
+  ),
+  monitorDatabasePath: parseDatabasePath(process.env['MONITOR_DATABASE_PATH'], nodeEnv),
+  monitorSchedulerTickMs: parsePositiveInteger(
+    'MONITOR_SCHEDULER_TICK_MS',
+    process.env['MONITOR_SCHEDULER_TICK_MS'],
+    DEFAULT_MONITOR_SCHEDULER_TICK_MS,
+  ),
+  monitorMaxConcurrentChecks: parsePositiveInteger(
+    'MONITOR_MAX_CONCURRENT_CHECKS',
+    process.env['MONITOR_MAX_CONCURRENT_CHECKS'],
+    DEFAULT_MONITOR_MAX_CONCURRENT_CHECKS,
   ),
 });

@@ -7,13 +7,18 @@ import {
   logServerStartFailure,
   logServerStopped,
 } from './services/logger.service.js';
+import { getMonitorScheduler } from './services/monitor-scheduler.service.js';
+import { closeDefaultMonitorStore } from './services/monitor.service.js';
 
 const GRACEFUL_SHUTDOWN_TIMEOUT_MS = 10_000;
 
 const server = app.listen(env.port, env.host);
+const monitorScheduler = env.savedMonitorsEnabled ? getMonitorScheduler() : undefined;
 let shutdownStarted = false;
 
 server.on('listening', () => {
+  monitorScheduler?.start();
+
   logServerStarted({
     host: env.host,
     port: env.port,
@@ -33,6 +38,7 @@ function shutDown(signal: NodeJS.Signals): void {
 
   shutdownStarted = true;
   logServerShutdownStarted({ signal });
+  const schedulerStopped = monitorScheduler?.stop() ?? Promise.resolve();
 
   let shutdownTimedOut = false;
   const shutdownTimeout = setTimeout(() => {
@@ -48,20 +54,32 @@ function shutDown(signal: NodeJS.Signals): void {
   shutdownTimeout.unref();
 
   server.close((error) => {
-    clearTimeout(shutdownTimeout);
-
-    if (shutdownTimedOut) {
-      return;
-    }
-
-    if (error !== undefined) {
-      process.exitCode = 1;
-      logServerShutdownFailure({ signal }, error);
-      return;
-    }
-
-    logServerStopped({ signal });
+    void finishShutdown(signal, schedulerStopped, shutdownTimeout, error, () => shutdownTimedOut);
   });
+}
+
+async function finishShutdown(
+  signal: NodeJS.Signals,
+  schedulerStopped: Promise<void>,
+  shutdownTimeout: NodeJS.Timeout,
+  error: Error | undefined,
+  didShutdownTimeOut: () => boolean,
+): Promise<void> {
+  await schedulerStopped;
+  closeDefaultMonitorStore();
+  clearTimeout(shutdownTimeout);
+
+  if (didShutdownTimeOut()) {
+    return;
+  }
+
+  if (error !== undefined) {
+    process.exitCode = 1;
+    logServerShutdownFailure({ signal }, error);
+    return;
+  }
+
+  logServerStopped({ signal });
 }
 
 process.once('SIGTERM', () => {

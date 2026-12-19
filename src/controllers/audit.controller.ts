@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 
 import { auditUrl, type AuditResult } from '../services/audit.service.js';
 import { getRequestId, logAuditFailure, logAuditSuccess } from '../services/logger.service.js';
-import { normalizeUrlForLogging } from '../utils/url.js';
+import { normalizeUrlForLogging, validateHttpUrl } from '../utils/url.js';
 
 interface AuditRequestBody {
   url?: unknown;
@@ -25,28 +25,11 @@ interface AuditErrorResponse {
 
 type AuditResponse = AuditSuccessResponse | AuditErrorResponse;
 
-function validateUrl(value: unknown): string | null {
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    return null;
-  }
-
-  const url = value.trim();
-
-  try {
-    const parsedUrl = new URL(url);
-    const isHttpProtocol = parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:';
-
-    return isHttpProtocol && parsedUrl.hostname.length > 0 ? url : null;
-  } catch {
-    return null;
-  }
-}
-
 export async function auditController(
   request: Request<Record<string, never>, AuditResponse, AuditRequestBody>,
   response: Response<AuditResponse>,
 ): Promise<void> {
-  const url = validateUrl(request.body?.url);
+  const url = validateHttpUrl(request.body?.url);
 
   if (url === null) {
     response.status(400).json({

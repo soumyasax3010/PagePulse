@@ -2,6 +2,7 @@ import { env } from '../config/env.js';
 import { normalizeUrl } from '../utils/url.js';
 import { InMemoryCache } from './cache.service.js';
 import { extractHtmlMetadata } from './html-metadata.service.js';
+import { readResponseBodyWithLimit, useResponseWithinTimeout } from './outbound-request.service.js';
 import { checkSiteResources } from './site-resource.service.js';
 
 export interface AuditResult {
@@ -29,23 +30,36 @@ const auditsInProgress = new Map<string, Promise<AuditResult>>();
 async function performAudit(url: string): Promise<AuditResult> {
   const isHttps = new URL(url).protocol === 'https:';
   const startedAt = performance.now();
-  const response = await fetch(url, {
-    redirect: 'follow',
-    headers: {
-      accept: 'text/html,application/xhtml+xml',
-      'user-agent': 'PagePulse/1.0',
+  const pageResponse = await useResponseWithinTimeout(
+    url,
+    {
+      redirect: 'follow',
+      headers: {
+        accept: 'text/html,application/xhtml+xml',
+        'user-agent': 'PagePulse/1.0',
+      },
     },
-  });
-  const siteResourcesPromise = checkSiteResources(response.url);
-  const html = await response.text();
+    env.outboundRequestTimeoutMs,
+    async (response) => {
+      const siteResourcesPromise = checkSiteResources(response.url);
+      const html = await readResponseBodyWithLimit(response, env.outboundResponseBodyMaxBytes);
+
+      return {
+        finalUrl: response.url,
+        status: response.status,
+        html,
+        siteResourcesPromise,
+      };
+    },
+  );
   const responseTime = Math.round(performance.now() - startedAt);
-  const metadata = extractHtmlMetadata(html, response.url);
-  const siteResources = await siteResourcesPromise;
+  const metadata = extractHtmlMetadata(pageResponse.html, pageResponse.finalUrl);
+  const siteResources = await pageResponse.siteResourcesPromise;
 
   return {
     url,
-    finalUrl: response.url,
-    status: response.status,
+    finalUrl: pageResponse.finalUrl,
+    status: pageResponse.status,
     responseTime,
     title: metadata.title,
     isHttps,

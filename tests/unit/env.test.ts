@@ -7,6 +7,12 @@ const environmentVariables = [
   'CACHE_TTL_SECONDS',
   'RATE_LIMIT_MAX_REQUESTS',
   'RATE_LIMIT_WINDOW_SECONDS',
+  'OUTBOUND_REQUEST_TIMEOUT_MS',
+  'OUTBOUND_RESPONSE_BODY_MAX_BYTES',
+  'SAVED_MONITORS_ENABLED',
+  'MONITOR_DATABASE_PATH',
+  'MONITOR_SCHEDULER_TICK_MS',
+  'MONITOR_MAX_CONCURRENT_CHECKS',
 ] as const;
 
 async function loadEnvironment() {
@@ -32,6 +38,12 @@ describe('environment configuration', () => {
       cacheTtlSeconds: 300,
       rateLimitMaxRequests: 30,
       rateLimitWindowSeconds: 60,
+      outboundRequestTimeoutMs: 10_000,
+      outboundResponseBodyMaxBytes: 2_097_152,
+      savedMonitorsEnabled: true,
+      monitorDatabasePath: 'data/pagepulse.sqlite',
+      monitorSchedulerTickMs: 5_000,
+      monitorMaxConcurrentChecks: 3,
     });
   });
 
@@ -42,6 +54,12 @@ describe('environment configuration', () => {
     vi.stubEnv('CACHE_TTL_SECONDS', '600');
     vi.stubEnv('RATE_LIMIT_MAX_REQUESTS', '50');
     vi.stubEnv('RATE_LIMIT_WINDOW_SECONDS', '120');
+    vi.stubEnv('OUTBOUND_REQUEST_TIMEOUT_MS', '5000');
+    vi.stubEnv('OUTBOUND_RESPONSE_BODY_MAX_BYTES', '1048576');
+    vi.stubEnv('SAVED_MONITORS_ENABLED', 'true');
+    vi.stubEnv('MONITOR_DATABASE_PATH', 'storage/monitors.sqlite');
+    vi.stubEnv('MONITOR_SCHEDULER_TICK_MS', '2000');
+    vi.stubEnv('MONITOR_MAX_CONCURRENT_CHECKS', '4');
 
     await expect(loadEnvironment()).resolves.toEqual({
       nodeEnv: 'production',
@@ -50,6 +68,21 @@ describe('environment configuration', () => {
       cacheTtlSeconds: 600,
       rateLimitMaxRequests: 50,
       rateLimitWindowSeconds: 120,
+      outboundRequestTimeoutMs: 5000,
+      outboundResponseBodyMaxBytes: 1_048_576,
+      savedMonitorsEnabled: true,
+      monitorDatabasePath: 'storage/monitors.sqlite',
+      monitorSchedulerTickMs: 2000,
+      monitorMaxConcurrentChecks: 4,
+    });
+  });
+
+  it('disables saved monitors by default in production', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+
+    await expect(loadEnvironment()).resolves.toMatchObject({
+      savedMonitorsEnabled: false,
+      monitorDatabasePath: 'data/pagepulse.sqlite',
     });
   });
 
@@ -60,6 +93,20 @@ describe('environment configuration', () => {
     ['CACHE_TTL_SECONDS', '0', 'CACHE_TTL_SECONDS must be a positive integer'],
     ['RATE_LIMIT_MAX_REQUESTS', '-1', 'RATE_LIMIT_MAX_REQUESTS must be a positive integer'],
     ['RATE_LIMIT_WINDOW_SECONDS', '1.5', 'RATE_LIMIT_WINDOW_SECONDS must be a positive integer'],
+    ['OUTBOUND_REQUEST_TIMEOUT_MS', '0', 'OUTBOUND_REQUEST_TIMEOUT_MS must be a positive integer'],
+    [
+      'OUTBOUND_RESPONSE_BODY_MAX_BYTES',
+      '-1',
+      'OUTBOUND_RESPONSE_BODY_MAX_BYTES must be a positive integer',
+    ],
+    ['SAVED_MONITORS_ENABLED', 'yes', 'SAVED_MONITORS_ENABLED must be either true or false'],
+    ['MONITOR_DATABASE_PATH', '   ', 'MONITOR_DATABASE_PATH must not be empty'],
+    ['MONITOR_SCHEDULER_TICK_MS', '0', 'MONITOR_SCHEDULER_TICK_MS must be a positive integer'],
+    [
+      'MONITOR_MAX_CONCURRENT_CHECKS',
+      '1.5',
+      'MONITOR_MAX_CONCURRENT_CHECKS must be a positive integer',
+    ],
   ])('rejects invalid %s values', async (name, value, message) => {
     vi.stubEnv(name, value);
 

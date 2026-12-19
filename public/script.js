@@ -17,6 +17,15 @@ const tryAgainButton = document.querySelector('#try-again-button');
 const liveRegion = document.querySelector('#live-region');
 const statusPill = document.querySelector('#result-status-pill');
 const statusLabel = document.querySelector('#result-status-label');
+const savedMonitorsSection = document.querySelector('#saved-monitors-section');
+const monitorForm = document.querySelector('#monitor-form');
+const monitorUrlInput = document.querySelector('#monitor-url');
+const monitorIntervalSelect = document.querySelector('#monitor-interval');
+const saveMonitorButton = document.querySelector('#save-monitor-button');
+const monitorFeedback = document.querySelector('#monitor-feedback');
+const monitorCount = document.querySelector('#monitor-count');
+const monitorEmptyState = document.querySelector('#monitor-empty-state');
+const monitorList = document.querySelector('#monitor-list');
 
 const resultFields = {
   pageTitle: document.querySelector('#result-page-title'),
@@ -49,6 +58,9 @@ const accessRestrictionStatuses = new Set([401, 403, 406, 418, 429, 451, 999]);
 let loadingMessageIndex = 0;
 let loadingMessageInterval;
 let loadingMessageTimeout;
+let monitorRefreshInProgress = false;
+let incidentDemoUrl;
+let demoCheckInProgress = false;
 
 // Loading sequence
 function showNextLoadingMessage() {
@@ -223,6 +235,306 @@ function formatSeconds(seconds) {
   return `${normalizedSeconds} ${normalizedSeconds === 1 ? 'second' : 'seconds'}`;
 }
 
+function setMonitorFeedback(message, tone) {
+  monitorFeedback.textContent = message;
+  monitorFeedback.dataset.tone = tone;
+  monitorFeedback.hidden = false;
+}
+
+function formatMonitorInterval(intervalMinutes) {
+  return intervalMinutes === 1 ? 'Every minute' : `Every ${intervalMinutes} minutes`;
+}
+
+function formatCheckTime(checkedAt) {
+  const checkedDate = new Date(checkedAt);
+
+  if (Number.isNaN(checkedDate.getTime())) {
+    return 'Unknown time';
+  }
+
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'medium',
+  }).format(checkedDate);
+}
+
+function formatCheckResult(check) {
+  const parts = [check.outcome === 'healthy' ? 'Healthy' : 'Unhealthy'];
+
+  if (Number.isFinite(check.httpStatus)) {
+    parts.push(`HTTP ${check.httpStatus}`);
+  }
+
+  parts.push(`${check.elapsedMs.toLocaleString()} ms`);
+
+  if (check.failureReason) {
+    parts.push(check.failureReason);
+  }
+
+  return parts.join(' · ');
+}
+
+function renderMonitorIncidents(monitor) {
+  const section = document.createElement('div');
+  const status = document.createElement('p');
+
+  section.className = 'monitor-history';
+  status.className = 'monitor-list__latest';
+  status.dataset.outcome = monitor.openIncident ? 'unhealthy' : 'waiting';
+  status.textContent = monitor.openIncident
+    ? `Incident open · Opened ${formatCheckTime(monitor.openIncident.openedAt)}`
+    : 'No open incident';
+  section.append(status);
+
+  const resolved = monitor.recentIncidents.filter((incident) => incident.resolvedAt !== null);
+
+  if (resolved.length > 0) {
+    const list = document.createElement('ul');
+
+    list.className = 'monitor-history__list';
+    for (const incident of resolved) {
+      const item = document.createElement('li');
+      const duration =
+        incident.durationMs < 1_000
+          ? `${incident.durationMs} ms`
+          : formatSeconds(Math.floor(incident.durationMs / 1_000));
+
+      item.textContent = `Resolved · Opened ${formatCheckTime(incident.openedAt)} · Recovered ${formatCheckTime(incident.resolvedAt)} · Duration ${duration}`;
+      list.append(item);
+    }
+    section.append(list);
+  }
+
+  return section;
+}
+
+function renderDemoControls(monitor) {
+  const controls = document.createElement('div');
+  const label = document.createElement('p');
+
+  controls.className = 'monitor-history monitor-demo';
+  label.textContent = `Incident demo · Synthetic results only · ${monitor.consecutiveFailures} consecutive failures`;
+  controls.append(label);
+
+  for (const [outcome, title] of [
+    ['unhealthy', 'Simulate failed check'],
+    ['healthy', 'Simulate recovery'],
+  ]) {
+    const button = document.createElement('button');
+
+    button.type = 'button';
+    button.className = 'monitor-save-button';
+    button.textContent = title;
+    button.disabled = demoCheckInProgress;
+    button.addEventListener('click', () => void runDemoCheck(monitor.id, outcome));
+    controls.append(button);
+  }
+
+  return controls;
+}
+
+async function runDemoCheck(id, outcome) {
+  if (demoCheckInProgress) {
+    return;
+  }
+  demoCheckInProgress = true;
+  for (const button of monitorList.querySelectorAll('.monitor-demo button')) {
+    button.disabled = true;
+  }
+
+  try {
+    await readMonitorResponse(
+      await fetch(`/monitors/${id}/demo-check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ outcome }),
+      }),
+    );
+    await loadMonitors();
+    setMonitorFeedback('Synthetic check recorded.', 'success');
+  } catch (error) {
+    setMonitorFeedback(error.message, 'danger');
+  } finally {
+    demoCheckInProgress = false;
+    for (const button of monitorList.querySelectorAll('.monitor-demo button')) {
+      button.disabled = false;
+    }
+  }
+}
+
+function renderMonitors(monitors) {
+  const expandedHistory = new Set(
+    Array.from(
+      monitorList.querySelectorAll('details[open]'),
+      (history) => history.dataset.monitorId,
+    ),
+  );
+  monitorList.replaceChildren();
+  monitorCount.textContent = `${monitors.length} ${monitors.length === 1 ? 'monitor' : 'monitors'}`;
+  monitorEmptyState.hidden = monitors.length > 0;
+  monitorList.hidden = monitors.length === 0;
+
+  for (const monitor of monitors) {
+    const listItem = document.createElement('li');
+    const summary = document.createElement('div');
+    const urlLink = document.createElement('a');
+    const interval = document.createElement('span');
+    const removeButton = document.createElement('button');
+    const latestCheck = document.createElement('p');
+
+    listItem.className = 'monitor-list__item';
+    summary.className = 'monitor-list__summary';
+
+    urlLink.className = 'monitor-list__url';
+    urlLink.href = monitor.url;
+    urlLink.target = '_blank';
+    urlLink.rel = 'noopener noreferrer';
+    urlLink.textContent = monitor.url;
+
+    interval.className = 'monitor-list__interval';
+    interval.textContent = formatMonitorInterval(monitor.intervalMinutes);
+
+    removeButton.className = 'monitor-list__remove';
+    removeButton.type = 'button';
+    removeButton.textContent = 'Remove';
+    removeButton.addEventListener('click', () => {
+      void removeMonitor(monitor, removeButton);
+    });
+
+    summary.append(urlLink, interval, removeButton);
+
+    latestCheck.className = 'monitor-list__latest';
+
+    if (monitor.latestCheck === null) {
+      latestCheck.dataset.outcome = 'waiting';
+      latestCheck.textContent = 'Waiting for first check';
+    } else {
+      latestCheck.dataset.outcome = monitor.latestCheck.outcome;
+      latestCheck.textContent = `${formatCheckResult(monitor.latestCheck)} · ${formatCheckTime(
+        monitor.latestCheck.checkedAt,
+      )}`;
+    }
+
+    listItem.append(summary, latestCheck, renderMonitorIncidents(monitor));
+
+    if (monitor.url === incidentDemoUrl) {
+      listItem.append(renderDemoControls(monitor));
+    }
+
+    if (monitor.recentChecks.length > 0) {
+      const history = document.createElement('details');
+      const historySummary = document.createElement('summary');
+      const historyList = document.createElement('ol');
+
+      history.className = 'monitor-history';
+      history.dataset.monitorId = String(monitor.id);
+      history.open = expandedHistory.has(history.dataset.monitorId);
+      historySummary.textContent = `Recent checks (${monitor.recentChecks.length})`;
+      historyList.className = 'monitor-history__list';
+
+      for (const check of monitor.recentChecks) {
+        const historyItem = document.createElement('li');
+
+        historyItem.dataset.outcome = check.outcome;
+        historyItem.textContent = `${formatCheckTime(check.checkedAt)} — ${formatCheckResult(check)}`;
+        historyList.append(historyItem);
+      }
+
+      history.append(historySummary, historyList);
+      listItem.append(history);
+    }
+
+    monitorList.append(listItem);
+  }
+}
+
+async function readMonitorResponse(response) {
+  let payload;
+
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error('The server returned an unreadable response.');
+  }
+
+  if (!response.ok || payload.success !== true) {
+    throw new Error(payload.error?.message || 'Saved monitors are unavailable right now.');
+  }
+
+  return payload;
+}
+
+async function loadMonitors() {
+  const response = await fetch('/monitors');
+  const payload = await readMonitorResponse(response);
+
+  renderMonitors(payload.data);
+}
+
+async function refreshMonitorsSilently() {
+  if (monitorRefreshInProgress) {
+    return;
+  }
+
+  monitorRefreshInProgress = true;
+
+  try {
+    await loadMonitors();
+  } catch {
+    // Keep the last successful monitor display during a temporary refresh failure.
+  } finally {
+    monitorRefreshInProgress = false;
+  }
+}
+
+async function removeMonitor(monitor, removeButton) {
+  removeButton.disabled = true;
+  monitorFeedback.hidden = true;
+
+  try {
+    const response = await fetch(`/monitors/${monitor.id}`, {
+      method: 'DELETE',
+    });
+
+    await readMonitorResponse(response);
+    await loadMonitors();
+    setMonitorFeedback(`Removed ${monitor.url}.`, 'success');
+  } catch (error) {
+    removeButton.disabled = false;
+    setMonitorFeedback(error.message, 'danger');
+  }
+}
+
+async function initializeSavedMonitors() {
+  try {
+    const response = await fetch('/features');
+
+    if (!response.ok) {
+      return;
+    }
+
+    const features = await response.json();
+
+    if (features.savedMonitors !== true) {
+      return;
+    }
+
+    savedMonitorsSection.hidden = false;
+    incidentDemoUrl = features.incidentDemo ? features.incidentDemoUrl : undefined;
+
+    try {
+      await loadMonitors();
+      window.setInterval(() => {
+        void refreshMonitorsSilently();
+      }, 5_000);
+    } catch (error) {
+      setMonitorFeedback(error.message, 'danger');
+    }
+  } catch {
+    // Feature discovery is optional; keep the section hidden if it is unavailable.
+  }
+}
+
 function renderResult(payload) {
   const { data, cacheHit, cacheAgeSeconds } = payload;
   const status = getStatusPresentation(data.status);
@@ -365,3 +677,40 @@ tryAgainButton.addEventListener('click', () => {
   showEmptyState();
   urlInput.focus();
 });
+
+monitorForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+
+  if (!monitorForm.reportValidity()) {
+    return;
+  }
+
+  saveMonitorButton.disabled = true;
+  saveMonitorButton.textContent = 'Saving…';
+  monitorFeedback.hidden = true;
+
+  try {
+    const response = await fetch('/monitors', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        url: monitorUrlInput.value.trim(),
+        intervalMinutes: Number(monitorIntervalSelect.value),
+      }),
+    });
+
+    await readMonitorResponse(response);
+    monitorForm.reset();
+    await loadMonitors();
+    setMonitorFeedback('Monitor saved. Its first check will run shortly.', 'success');
+  } catch (error) {
+    setMonitorFeedback(error.message, 'danger');
+  } finally {
+    saveMonitorButton.disabled = false;
+    saveMonitorButton.textContent = 'Save monitor';
+  }
+});
+
+void initializeSavedMonitors();

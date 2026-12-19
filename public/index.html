@@ -126,6 +126,76 @@
       </section>
 
       <section
+        id="saved-monitors-section"
+        class="saved-monitors"
+        aria-labelledby="saved-monitors-title"
+        hidden
+      >
+        <header class="saved-monitors__header">
+          <div>
+            <p class="section-label">Keep the important pages close</p>
+            <h2 id="saved-monitors-title">Saved monitors</h2>
+            <p>Save public website addresses and how often you’d eventually like them checked.</p>
+          </div>
+          <p class="saved-monitors__notice">
+            <span aria-hidden="true">◷</span>
+            Checks run while this local server is open.
+          </p>
+        </header>
+
+        <form id="monitor-form" class="monitor-form" aria-describedby="monitor-form-hint">
+          <div class="monitor-field monitor-field--url">
+            <label for="monitor-url">Website address</label>
+            <input
+              id="monitor-url"
+              name="url"
+              type="url"
+              inputmode="url"
+              autocomplete="url"
+              placeholder="https://example.com"
+              spellcheck="false"
+              required
+            />
+          </div>
+
+          <div class="monitor-field">
+            <label for="monitor-interval">Check interval</label>
+            <select id="monitor-interval" name="intervalMinutes">
+              <option value="1">Every minute</option>
+              <option value="5" selected>Every 5 minutes</option>
+              <option value="15">Every 15 minutes</option>
+            </select>
+          </div>
+
+          <button id="save-monitor-button" class="monitor-save-button" type="submit">
+            Save monitor
+          </button>
+        </form>
+
+        <p id="monitor-form-hint" class="saved-monitors__hint">
+          A newly saved website is checked on the next scheduler tick.
+        </p>
+        <p
+          id="monitor-feedback"
+          class="monitor-feedback"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></p>
+
+        <div class="monitor-collection">
+          <div class="monitor-collection__header">
+            <h3>Saved websites</h3>
+            <span id="monitor-count">0 monitors</span>
+          </div>
+          <p id="monitor-empty-state" class="monitor-empty-state">
+            No monitors saved yet. Add your first website above.
+          </p>
+          <ul id="monitor-list" class="monitor-list" aria-label="Saved monitors" hidden></ul>
+        </div>
+      </section>
+
+      <section
         id="empty-state"
         class="report-state empty-state"
         aria-labelledby="empty-state-title"
@@ -319,14 +389,7 @@
     </main>
 
     <footer class="site-footer">
-      <a href="https://digitalheroesco.com" target="_blank" rel="noopener noreferrer">
-        Built for Digital Heroes Training Task
-      </a>
-      <p>
-        Built by Soumya Saxena
-        <span aria-hidden="true">·</span>
-        Crafted with HTML, CSS &amp; TypeScript
-      </p>
+      <a href="/">PagePulse · Built by Soumya Saxena</a>
     </footer>
   </body>
 </html>

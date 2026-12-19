@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { normalizeUrl, normalizeUrlForLogging } from '../../src/utils/url.js';
+import { normalizeUrl, normalizeUrlForLogging, validateHttpUrl } from '../../src/utils/url.js';
 
 describe('URL normalization', () => {
+  it('accepts only non-empty absolute HTTP and HTTPS URLs', () => {
+    expect(validateHttpUrl('  https://example.com/path  ')).toBe('https://example.com/path');
+    expect(validateHttpUrl('http://example.com')).toBe('http://example.com');
+    expect(validateHttpUrl('ftp://example.com')).toBeNull();
+    expect(validateHttpUrl('/relative')).toBeNull();
+    expect(validateHttpUrl('')).toBeNull();
+    expect(validateHttpUrl(42)).toBeNull();
+  });
+
   it('normalizes protocol, host, default port, path, and fragment', () => {
     expect(normalizeUrl('HTTPS://Example.COM:443/audit?mode=full#section')).toBe(
       'https://example.com/audit?mode=full',

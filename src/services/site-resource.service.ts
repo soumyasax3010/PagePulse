@@ -1,3 +1,6 @@
+import { env } from '../config/env.js';
+import { useResponseWithinTimeout } from './outbound-request.service.js';
+
 export interface SiteResourceStatus {
   robotsTxtExists: boolean;
   sitemapExists: boolean;
@@ -14,33 +17,49 @@ async function cancelResponseBody(response: Response): Promise<void> {
 
 async function resourceExists(url: string): Promise<boolean> {
   try {
-    const headResponse = await fetch(url, {
-      method: 'HEAD',
-      redirect: 'follow',
-      headers: probeHeaders,
-    });
-    const shouldFallbackToGet = headResponse.status === 405 || headResponse.status === 501;
-    const existsFromHead = headResponse.ok;
+    const headResult = await useResponseWithinTimeout(
+      url,
+      {
+        method: 'HEAD',
+        redirect: 'follow',
+        headers: probeHeaders,
+      },
+      env.outboundRequestTimeoutMs,
+      async (response) => {
+        const result = {
+          shouldFallbackToGet: response.status === 405 || response.status === 501,
+          exists: response.ok,
+        };
 
-    await cancelResponseBody(headResponse);
+        await cancelResponseBody(response);
 
-    if (!shouldFallbackToGet) {
-      return existsFromHead;
+        return result;
+      },
+    );
+
+    if (!headResult.shouldFallbackToGet) {
+      return headResult.exists;
     }
 
-    const getResponse = await fetch(url, {
-      method: 'GET',
-      redirect: 'follow',
-      headers: {
-        ...probeHeaders,
-        range: 'bytes=0-0',
+    return await useResponseWithinTimeout(
+      url,
+      {
+        method: 'GET',
+        redirect: 'follow',
+        headers: {
+          ...probeHeaders,
+          range: 'bytes=0-0',
+        },
       },
-    });
-    const existsFromGet = getResponse.ok;
+      env.outboundRequestTimeoutMs,
+      async (response) => {
+        const exists = response.ok;
 
-    await cancelResponseBody(getResponse);
+        await cancelResponseBody(response);
 
-    return existsFromGet;
+        return exists;
+      },
+    );
   } catch {
     return false;
   }

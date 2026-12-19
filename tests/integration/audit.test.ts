@@ -71,6 +71,8 @@ describe('POST /audit', () => {
     vi.stubEnv('CACHE_TTL_SECONDS', '300');
     vi.stubEnv('RATE_LIMIT_MAX_REQUESTS', '30');
     vi.stubEnv('RATE_LIMIT_WINDOW_SECONDS', '60');
+    vi.stubEnv('OUTBOUND_REQUEST_TIMEOUT_MS', '10000');
+    vi.stubEnv('OUTBOUND_RESPONSE_BODY_MAX_BYTES', '2097152');
   });
 
   afterEach(() => {
@@ -206,5 +208,119 @@ describe('POST /audit', () => {
       },
     });
     expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('returns 502 when the main page response exceeds the time limit', async () => {
+    vi.stubEnv('OUTBOUND_REQUEST_TIMEOUT_MS', '10');
+
+    const fetchMock = vi.fn(
+      (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              reject(init.signal?.reason);
+            },
+            { once: true },
+          );
+        }),
+    );
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const app = await loadApp();
+    const response = await request(app).post('/audit').send({
+      url: 'https://slow.example',
+    });
+
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({
+      success: false,
+      error: {
+        code: 'FETCH_FAILED',
+        message: 'Failed to fetch the requested URL.',
+      },
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  });
+
+  it('returns 502 and cancels the read when the main page body is too large', async () => {
+    vi.stubEnv('OUTBOUND_RESPONSE_BODY_MAX_BYTES', '8');
+
+    const cancelBody = vi.fn();
+    const oversizedBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('123456'));
+        controller.enqueue(new TextEncoder().encode('789'));
+      },
+      cancel: cancelBody,
+    });
+    const oversizedResponse = new Response(oversizedBody, { status: 200 });
+
+    Object.defineProperty(oversizedResponse, 'url', {
+      value: 'https://large.example',
+    });
+
+    const fetchMock = vi.fn().mockResolvedValue(oversizedResponse);
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const app = await loadApp();
+    const response = await request(app).post('/audit').send({
+      url: 'https://large.example',
+    });
+
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({
+      success: false,
+      error: {
+        code: 'FETCH_FAILED',
+        message: 'Failed to fetch the requested URL.',
+      },
+    });
+    expect(cancelBody).toHaveBeenCalledOnce();
+  });
+
+  it('keeps discovery checks optional when they exceed the time limit', async () => {
+    vi.stubEnv('OUTBOUND_REQUEST_TIMEOUT_MS', '10');
+
+    const fetchMock = vi.fn(
+      async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+        const url = input instanceof Request ? input.url : input.toString();
+
+        if (init?.method === 'HEAD') {
+          return new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener(
+              'abort',
+              () => {
+                reject(init.signal?.reason);
+              },
+              { once: true },
+            );
+          });
+        }
+
+        return createResponse('<html><title>Available page</title></html>', 200, url);
+      },
+    );
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const app = await loadApp();
+    const response = await request(app).post('/audit').send({
+      url: 'https://optional-discovery.example',
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      success: true,
+      data: {
+        title: 'Available page',
+        robotsTxtExists: false,
+        sitemapExists: false,
+      },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

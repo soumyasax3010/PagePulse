@@ -148,14 +148,18 @@ describe('saved monitor API', () => {
     });
   });
 
-  it('keeps the endpoint disabled by default in production', async () => {
+  it('serves the public demo and keeps monitor management disabled by default in production', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('SAVED_MONITORS_ENABLED', undefined);
 
     const app = await loadApp();
+    const homepage = await request(app).get('/').expect(200);
+    const demo = await request(app).get('/demo').expect(200);
     const featuresResponse = await request(app).get('/features');
     const monitorsResponse = await request(app).get('/monitors');
 
+    expect(homepage.text).toContain('href="/demo"');
+    expect(demo.text).toContain('Interactive demo · Simulated results');
     expect(featuresResponse.body).toEqual({
       savedMonitors: false,
       incidentDemo: false,

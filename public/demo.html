@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#faf7f3" />
+    <meta
+      name="description"
+      content="Try PagePulse monitoring with simulated checks and incident recovery."
+    />
+    <title>Monitoring Demo — PagePulse</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Lato:wght@400;700;900&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/demo.js"></script>
+  </head>
+
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <div class="paper-grain" aria-hidden="true"></div>
+    <div class="editorial-curve editorial-curve--top" aria-hidden="true"></div>
+
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="PagePulse home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" role="img">
+            <path d="M5 19h7l3.2-9 5.2 17 3.1-8H31"></path>
+          </svg>
+        </span>
+        <span class="brand-name">PagePulse</span>
+      </a>
+      <a class="demo-link" href="/">Run a website audit <span aria-hidden="true">↗</span></a>
+    </header>
+
+    <main id="main-content" class="monitoring-demo">
+      <header class="monitoring-demo__header">
+        <p class="saved-monitors__notice">Interactive demo · Simulated results</p>
+        <h1>Monitoring demo</h1>
+        <p>
+          Simulate three consecutive failures to open an incident, then simulate recovery to resolve
+          it.
+        </p>
+        <noscript><p>Enable JavaScript to run the interactive demo.</p></noscript>
+      </header>
+
+      <div class="monitoring-demo__panels">
+        <section class="demo-panel" aria-labelledby="sample-title">
+          <header class="demo-panel__header">
+            <div>
+              <h2 id="sample-title">Sample monitor</h2>
+              <p>example.com · Every 5 minutes</p>
+            </div>
+            <span class="demo-result" data-outcome="healthy">Healthy</span>
+          </header>
+          <section class="monitor-history" aria-labelledby="sample-history-title">
+            <h3 id="sample-history-title">Recent checks</h3>
+            <ol id="sample-checks" class="demo-history"></ol>
+          </section>
+        </section>
+
+        <section class="demo-panel" aria-labelledby="demo-monitor-title">
+          <header class="demo-panel__header">
+            <div>
+              <h2 id="demo-monitor-title">Demo monitor</h2>
+              <p>incident-demo.invalid · Every minute</p>
+            </div>
+            <span id="demo-health" class="demo-result" data-outcome="healthy">Healthy</span>
+          </header>
+
+          <div class="demo-actions" role="group" aria-label="Demo controls">
+            <button id="simulate-failure" class="monitor-save-button" type="button">
+              Simulate failed check
+            </button>
+            <button
+              id="simulate-recovery"
+              class="monitor-save-button demo-button-secondary"
+              type="button"
+            >
+              Simulate recovery
+            </button>
+            <button id="reset-demo" class="monitor-save-button demo-button-secondary" type="button">
+              Reset demo
+            </button>
+          </div>
+
+          <section class="demo-incident" aria-labelledby="demo-incident-title">
+            <h3 id="demo-incident-title">Incident status</h3>
+            <p id="demo-incident-status" role="status">Incident closed · 0 consecutive failures</p>
+            <dl id="demo-incident-details" hidden>
+              <div>
+                <dt>Opening time</dt>
+                <dd><time id="incident-opening-time"></time></dd>
+              </div>
+              <div id="incident-recovery-row" hidden>
+                <dt>Recovery time</dt>
+                <dd><time id="incident-recovery-time"></time></dd>
+              </div>
+              <div id="incident-duration-row" hidden>
+                <dt>Duration</dt>
+                <dd id="incident-duration"></dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="monitor-history" aria-labelledby="demo-history-title">
+            <h3 id="demo-history-title">Recent checks</h3>
+            <ol id="demo-checks" class="demo-history"></ol>
+          </section>
+        </section>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <a href="/">PagePulse · Built by Soumya Saxena</a>
+    </footer>
+  </body>
+</html>

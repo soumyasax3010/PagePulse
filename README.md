@@ -15,11 +15,12 @@ Supertest cover the services and HTTP API.
 
 | Resource | Link |
 |----------|------|
-| Hosted audit demo (earlier version) | [pagepulse-b1ab.onrender.com](https://pagepulse-b1ab.onrender.com) |
+| Live website audit | [pagepulse-b1ab.onrender.com](https://pagepulse-b1ab.onrender.com) |
+| Interactive monitoring demo | [pagepulse-b1ab.onrender.com/demo](https://pagepulse-b1ab.onrender.com/demo) |
 | GitHub Repository | [soumyasax3010/PagePulse](https://github.com/soumyasax3010/PagePulse) |
 
-The hosted demo shows the on-demand audit experience. Follow the [local demo](#local-demo)
-to try scheduled checks and incident tracking.
+The interactive demo simulates check results and incident recovery in your browser. Follow the
+[local demo](#local-demo) to run scheduled HTTP checks and see history stored in SQLite.
 
 ## Features
 

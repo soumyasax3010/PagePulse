@@ -30,6 +30,9 @@ export function createApp(): Express {
     app.use('/monitors', monitorRouter);
   }
 
+  app.get('/demo', (_request, response) => {
+    response.sendFile('demo.html', { root: publicDirectory });
+  });
   app.use(express.static(publicDirectory));
 
   return app;
